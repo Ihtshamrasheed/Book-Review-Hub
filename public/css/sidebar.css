@@ -1,0 +1,50 @@
+/* public/css/sidebar.css */
+
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh; /* Full height */
+    width: 220px; /* A bit wider */
+    background-color: #343a40; /* Darker background */
+    color: white;
+    padding-top: 20px;
+    display: flex;
+    flex-direction: column;
+}
+
+.sidebar-header {
+    padding: 0 15px 20px 15px;
+    text-align: center;
+    border-bottom: 1px solid #495057;
+}
+
+.sidebar ul.nav {
+    flex-grow: 1; /* Allows the mt-auto on logout to work */
+}
+
+.sidebar a.nav-link {
+    color: #adb5bd; /* Lighter text color */
+    padding: 15px;
+    text-decoration: none;
+    font-size: 1.1em;
+    border-left: 3px solid transparent; /* For active indicator */
+}
+
+.sidebar a.nav-link:hover {
+    background-color: #495057;
+    color: #fff;
+}
+
+.sidebar a.nav-link.active {
+    background-color: #007bff; /* Bootstrap primary color */
+    color: #fff;
+    border-left: 3px solid #ffffff;
+}
+
+/* Ensure the main content area doesn't get hidden behind the sidebar */
+.content {
+    margin-left: 220px; /* Must match sidebar width */
+    padding: 20px;
+    width: calc(100% - 220px);
+}

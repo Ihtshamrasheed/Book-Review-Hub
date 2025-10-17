@@ -1,77 +1,80 @@
 <?php
-// app/Controllers/BookController.php
 
-// Load all necessary models
+require_once 'BaseController.php';
 require_once '../app/Models/Book.php';
 require_once '../app/Models/Review.php';
 require_once '../app/Models/Rating.php';
 require_once '../app/Models/Wishlist.php';
 
-class BookController {
-    private $pdo;
+class BookController extends BaseController {
+    private $book_model;
+    private $review_model;
+    private $rating_model;
+    private $wishlist_model;
 
     public function __construct($pdo) {
-        $this->pdo = $pdo;
+        parent::__construct($pdo);
+        $this->book_model = new Book($pdo);
+        $this->review_model = new Review($pdo);
+        $this->rating_model = new Rating($pdo);
+        $this->wishlist_model = new Wishlist($pdo);
     }
 
-    /**
-     * Handles the main book listing page (replaces user_home.php).
-     */
-    public function listBooks() {
-        // (This method was provided in the previous batch)
-        $bookModel = new Book($this->pdo);
+    // --- List all books ---
+    public function index() {
         $searchTerm = $_GET['search'] ?? '';
-        $sortKey = $_GET['sort'] ?? 'Title_asc';
-        $books = $bookModel->findAllWithFilters($searchTerm, $sortKey);
-        
-        // In a full implementation, you'd also fetch wishlist/rating data here
-        $userWishlist = [];
-        $userRatings = [];
-
-        require '../app/Views/books/index.php';
+        $sortBy = $_GET['sort'] ?? 'Title';
+        $books = $this->book_model->findAll($searchTerm, $sortBy);
+        $this->view('book/index', ['books' => $books, 'searchTerm' => $searchTerm, 'sortBy' => $sortBy]);
     }
 
-    /**
-     * Handles displaying the details for a single book (replaces book_details.php).
-     */
-    public function showBook() {
-        $bookId = (int)($_GET['id'] ?? 0);
-        if ($bookId <= 0) {
-            header('Location: /home');
-            exit;
-        }
-
-        // Instantiate all the models we'll need
-        $bookModel = new Book($this->pdo);
-        $reviewModel = new Review($this->pdo);
-        $ratingModel = new Rating($this->pdo);
-        $wishlistModel = new Wishlist($this->pdo);
-
-        // Fetch the main book details
-        $book = $bookModel->findById($bookId);
-        if (!$book) {
-            // Book not found, redirect or show a 404 page
+    // --- Show a single book's details ---
+    public function show($id) {
+        $book = $this->book_model->findById($id);
+        if ($book) {
+            $reviews = $this->review_model->findByBookId($id);
+            $in_wishlist = isset($_SESSION['user_id']) ? $this->wishlist_model->isInWishlist($_SESSION['user_id'], $id) : false;
+            $this->view('book/show', ['book' => $book, 'reviews' => $reviews, 'in_wishlist' => $in_wishlist]);
+        } else {
             http_response_code(404);
-            echo "404 - Book Not Found";
-            exit;
+            echo "<h1>404 Not Found</h1><p>The book you are looking for could not be found.</p>";
         }
+    }
 
-        // Fetch all reviews for this book
-        $reviews = $reviewModel->findForBook($bookId);
-
-        // Fetch user-specific data ONLY if the user is logged in
-        $userId = $_SESSION['user_id'] ?? null;
-        $inWishlist = false;
-        $userRating = null;
-        $userHasReviewed = false;
-
-        if ($userId) {
-            $inWishlist = $wishlistModel->exists($userId, $bookId);
-            $userRating = $ratingModel->findRatingByUserForBook($userId, $bookId);
-            $userHasReviewed = $reviewModel->findByUserForBook($userId, $bookId) !== false;
+    // --- Add a review ---
+    public function addReview($book_id) {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
+            $title = $_POST['title'];
+            $content = $_POST['content'];
+            $spoilers = isset($_POST['spoilers']);
+            $this->review_model->create($_SESSION['user_id'], $book_id, $title, $content, $spoilers);
         }
-        
-        // Pass all the fetched data to the view
-        require '../app/Views/books/show.php';
+        $this->redirect('/book/show/' . $book_id);
+    }
+
+    // --- Add a rating ---
+    public function rate($book_id) {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['user_id'])) {
+            $rating = $_POST['rating'];
+            $this->rating_model->rate($_SESSION['user_id'], $book_id, $rating);
+        }
+        $this->redirect('/book/show/' . $book_id);
+    }
+
+    // --- Add to wishlist ---
+    public function addToWishlist($book_id) {
+        if (isset($_SESSION['user_id'])) {
+            $this->wishlist_model->add($_SESSION['user_id'], $book_id);
+        }
+        $this->redirect('/book/show/' . $book_id);
+    }
+
+    // --- Remove from wishlist ---
+    public function removeFromWishlist($book_id) {
+        if (isset($_SESSION['user_id'])) {
+            $this->wishlist_model->remove($_SESSION['user_id'], $book_id);
+        }
+        $this->redirect('/book/show/' . $book_id);
     }
 }
+?>

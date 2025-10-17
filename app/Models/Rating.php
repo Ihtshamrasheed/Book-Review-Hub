@@ -1,5 +1,4 @@
 <?php
-// app/Models/Rating.php
 
 class Rating {
     private $pdo;
@@ -9,49 +8,66 @@ class Rating {
     }
 
     /**
-     * Gets a specific user's rating for a specific book.
-     * @param int $userId
-     * @param int $bookId
-     * @return mixed The rating value (e.g., 8) or false if not rated.
+     * Adds or updates a rating for a book and recalculates the book's average rating.
+     *
+     * @param int $person_id The ID of the user giving the rating.
+     * @param int $book_id The ID of the book being rated.
+     * @param int $rating The rating value (e.g., 1-5).
+     * @return bool True on success, false otherwise.
      */
-    public function findRatingByUserForBook($userId, $bookId) {
-        $stmt = $this->pdo->prepare("SELECT Rating FROM Rating WHERE Person_ID = ? AND Book_ID = ?");
-        $stmt->execute([$userId, $bookId]);
-        return $stmt->fetchColumn();
+    public function rate($person_id, $book_id, $rating) {
+        try {
+            $this->pdo->beginTransaction();
+
+            // Insert or update the rating
+            $stmt = $this->pdo->prepare(
+                "INSERT INTO rating (Person_ID, Book_ID, Rating)
+                 VALUES (:person_id, :book_id, :rating)
+                 ON DUPLICATE KEY UPDATE Rating = :rating"
+            );
+            $stmt->bindParam(':person_id', $person_id, PDO::PARAM_INT);
+            $stmt->bindParam(':book_id', $book_id, PDO::PARAM_INT);
+            $stmt->bindParam(':rating', $rating, PDO::PARAM_INT);
+            $stmt->execute();
+
+            // Recalculate and update the book's average rating
+            $this->updateBookRating($book_id);
+
+            $this->pdo->commit();
+            return true;
+        } catch (Exception $e) {
+            $this->pdo->rollBack();
+            // In a real application, you would log this error
+            return false;
+        }
     }
 
     /**
-     * Saves (inserts or updates) a user's rating for a book.
-     * @param int $userId
-     * @param int $bookId
-     * @param int $ratingValue
-     * @return bool True on success.
+     * Updates the average rating and user count for a book.
+     *
+     * @param int $book_id The ID of the book to update.
      */
-    public function save($userId, $bookId, $ratingValue) {
-        $sql = "INSERT INTO Rating (Person_ID, Book_ID, Rating) VALUES (?, ?, ?)
-                ON DUPLICATE KEY UPDATE Rating = VALUES(Rating)";
-        $stmt = $this->pdo->prepare($sql);
-        return $stmt->execute([$userId, $bookId, $ratingValue]);
-    }
-
-    /**
-     * Recalculates and updates the average rating and rating count for a book.
-     * This should be called after every successful rating save.
-     * @param int $bookId
-     */
-    public function updateBookAverageRating($bookId) {
-        // Calculate the new average and count in one query for efficiency
-        $sql = "SELECT AVG(Rating) as avg_rating, COUNT(*) as rating_count 
-                FROM Rating WHERE Book_ID = ?";
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute([$bookId]);
+    private function updateBookRating($book_id) {
+        // Calculate the new average rating and count
+        $stmt = $this->pdo->prepare(
+            "SELECT AVG(Rating) as avg_rating, COUNT(Person_ID) as user_count
+             FROM rating
+             WHERE Book_ID = :book_id"
+        );
+        $stmt->bindParam(':book_id', $book_id, PDO::PARAM_INT);
+        $stmt->execute();
         $result = $stmt->fetch();
 
-        $avgRating = $result['avg_rating'] ? round($result['avg_rating'], 1) : null;
-        $ratingCount = $result['rating_count'] ?? 0;
-        
         // Update the book table
-        $updateStmt = $this->pdo->prepare("UPDATE Book SET Curr_Rating = ?, Rating_User_Count = ? WHERE Book_ID = ?");
-        $updateStmt->execute([$avgRating, $ratingCount, $bookId]);
+        $update_stmt = $this->pdo->prepare(
+            "UPDATE book
+             SET Curr_Rating = :avg_rating, Rating_User_Count = :user_count
+             WHERE Book_ID = :book_id"
+        );
+        $update_stmt->bindParam(':avg_rating', $result['avg_rating']);
+        $update_stmt->bindParam(':user_count', $result['user_count'], PDO::PARAM_INT);
+        $update_stmt->bindParam(':book_id', $book_id, PDO::PARAM_INT);
+        $update_stmt->execute();
     }
 }
+?>

@@ -1,121 +1,102 @@
 <?php
-// app/Controllers/AdminController.php
 
+require_once 'BaseController.php';
+require_once '../app/Models/Person.php';
 require_once '../app/Models/Book.php';
-require_once '../app/Models/User.php';
 require_once '../app/Models/Review.php';
 
-class AdminController {
-    private $pdo;
+class AdminController extends BaseController {
+    private $person_model;
+    private $book_model;
+    private $review_model;
 
     public function __construct($pdo) {
-        $this->pdo = $pdo;
-        if (!isset($_SESSION['user_id']) || $_SESSION['role'] != 1) {
-            header('Location: /login');
-            exit;
+        parent::__construct($pdo);
+        $this->checkAdmin();
+        $this->person_model = new Person($pdo);
+        $this->book_model = new Book($pdo);
+        $this->review_model = new Review($pdo);
+    }
+
+    /**
+     * Checks if the current user is an administrator.
+     * If not, it redirects them to the home page.
+     */
+    private function checkAdmin() {
+        if (!isset($_SESSION['is_admin']) || !$_SESSION['is_admin']) {
+            $this->redirect('/');
         }
     }
 
-    // --- Dashboard & Book Management (from previous batches) ---
-    public function dashboard() { /* ... */ }
-    public function listBooks() { /* ... */ }
-    public function showAddBookForm() { /* ... */ }
-    public function handleAddBook() { /* ... */ }
-    public function showEditBookForm() { /* ... */ }
-    public function handleEditBook() { /* ... */ }
-    public function deleteBook() { /* ... */ }
-
-    // --- NEW: User Management Methods ---
-
-    /**
-     * Displays the list of all users. Replaces admin_users.php.
-     */
-    public function listUsers() {
-        $userModel = new User($this->pdo);
-        $search = $_GET['search'] ?? '';
-        $users = $userModel->findAll($search);
-        
-        $activePage = 'users';
-        require '../app/Views/admin/users/index.php';
+    // --- Admin Dashboard ---
+    public function index() {
+        $this->view('admin/index');
     }
 
-    /**
-     * Displays the form for an admin to edit a user's details.
-     */
-    public function showEditUserForm() {
-        $userId = (int)$_GET['id'];
-        $userModel = new User($this->pdo);
-        $user = $userModel->findById($userId);
+    // --- User Management ---
+    public function users() {
+        $users = $this->person_model->getAll();
+        $this->view('admin/users', ['users' => $users]);
+    }
 
-        if (!$user) {
-            header('Location: /admin/users');
-            exit;
+    public function editUser($id) {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $role = $_POST['role'];
+            $this->person_model->updateRole($id, $role);
+            $this->redirect('/admin/users');
+        } else {
+            $user = $this->person_model->findById($id);
+            $this->view('admin/edit_user', ['user' => $user]);
         }
-
-        $activePage = 'users';
-        require '../app/Views/admin/users/edit.php';
     }
 
-    /**
-     * Handles the submission to update a user's details from the admin panel.
-     */
-    public function handleEditUser() {
-        $userId = (int)$_POST['user_id'];
-        $userModel = new User($this->pdo);
-        $userModel->update($userId, $_POST); // The model will handle the logic
-        header('Location: /admin/users');
-        exit;
+    public function deleteUser($id) {
+        // Prevent admin from deleting themselves
+        if ($id != $_SESSION['user_id']) {
+            $this->person_model->delete($id);
+        }
+        $this->redirect('/admin/users');
     }
 
-    /**
-     * Deletes a user. Replaces delete_user.php.
-     */
-    public function deleteUser() {
-        $userId = (int)$_GET['id'];
-        $userModel = new User($this->pdo);
-        $userModel->deleteById($userId);
-        header('Location: /admin/users');
-        exit;
+    // --- Book Management ---
+    public function books() {
+        $books = $this->book_model->findAll();
+        $this->view('admin/books', ['books' => $books]);
     }
 
-    /**
-     * Toggles a user's role between Admin and User. Replaces toggle_role.php.
-     */
-    public function toggleUserRole() {
-        $userId = (int)$_GET['id'];
-        $userModel = new User($this->pdo);
-        $userModel->toggleRole($userId);
-        header('Location: /admin/users');
-        exit;
+    public function addBook() {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $this->book_model->create($_POST['title'], $_POST['author'], $_POST['description'], $_POST['cover_image']);
+            $this->redirect('/admin/books');
+        } else {
+            $this->view('admin/add_book');
+        }
     }
-    
-    // --- NEW: Review Management Methods ---
 
-    /**
-     * Displays the list of all reviews. Replaces admin_reviews.php.
-     */
-    public function listReviews() {
-        $reviewModel = new Review($this->pdo);
-        $search = $_GET['search'] ?? '';
-        $reviews = $reviewModel->findAll($search);
-
-        $activePage = 'reviews';
-        require '../app/Views/admin/reviews/index.php';
+    public function editBook($id) {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $this->book_model->update($id, $_POST['title'], $_POST['author'], $_POST['description'], $_POST['cover_image']);
+            $this->redirect('/admin/books');
+        } else {
+            $book = $this->book_model->findById($id);
+            $this->view('admin/edit_book', ['book' => $book]);
+        }
     }
-    
-    /**
-     * Deletes a review. Replaces admin_delete_review.php.
-     */
-    public function deleteReview() {
-        // Your old system used a composite key. A single auto-incrementing
-        // primary key on the review table would be simpler.
-        $personId = (int)$_GET['person_id'];
-        $bookId = (int)$_GET['book_id'];
-        
-        $reviewModel = new Review($this->pdo);
-        $reviewModel->deleteById($personId, $bookId);
 
-        header('Location: /admin/reviews');
-        exit;
+    public function deleteBook($id) {
+        $this->book_model->delete($id);
+        $this->redirect('/admin/books');
+    }
+
+    // --- Review Management ---
+    public function reviews() {
+        $reviews = $this->review_model->getAll();
+        $this->view('admin/reviews', ['reviews' => $reviews]);
+    }
+
+    public function deleteReview($id) {
+        $this->review_model->delete($id);
+        $this->redirect('/admin/reviews');
     }
 }
+?>
